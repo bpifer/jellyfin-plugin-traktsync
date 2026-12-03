@@ -119,8 +119,11 @@ public class TraktSyncTask : IScheduledTask
             _logger.LogInformation("Trakt token refreshed and saved.");
         }
 
-        var user = ResolveUser(config.JellyfinUserId);
-        if (user is null)
+        // One or more Jellyfin users (comma-separated) all feed the same Trakt profile.
+        // Users are synced one after another; each pass re-reads Trakt, so anything a
+        // previous user already sent is skipped instead of being added twice.
+        var users = ResolveUsers(config.JellyfinUserId);
+        if (users.Count == 0)
         {
             _logger.LogWarning("No Jellyfin user could be resolved; skipping sync.");
             return;
@@ -129,34 +132,41 @@ public class TraktSyncTask : IScheduledTask
         progress.Report(5);
 
         var excludeId = ParseGuid(config.ExcludeLibraryId);
+        var share = 95.0 / users.Count;
 
-        var moviePayload = await BuildMoviePayloadAsync(
-            user, excludeId, trakt, cancellationToken).ConfigureAwait(false);
-        progress.Report(40);
-
-        var showPayload = await BuildShowPayloadAsync(
-            user, excludeId, trakt, cancellationToken).ConfigureAwait(false);
-        progress.Report(80);
-
-        if (moviePayload.Count == 0 && showPayload.Count == 0)
+        for (var i = 0; i < users.Count; i++)
         {
-            _logger.LogInformation("Trakt is already up to date; nothing to send.");
-            progress.Report(100);
-            return;
-        }
+            var user = users[i];
+            var start = 5 + (share * i);
+            _logger.LogInformation("Syncing Jellyfin user {User} to Trakt.", user.Username);
 
-        if (config.DryRun)
-        {
-            _logger.LogInformation(
-                "DRY RUN: would send {Movies} movies and {Shows} shows to Trakt.",
-                moviePayload.Count,
-                showPayload.Count);
-            progress.Report(100);
-            return;
-        }
+            var moviePayload = await BuildMoviePayloadAsync(
+                user, excludeId, trakt, cancellationToken).ConfigureAwait(false);
+            progress.Report(start + (share * 0.4));
 
-        await SubmitAsync(trakt, moviePayload, showPayload, config.BatchSize, cancellationToken)
-            .ConfigureAwait(false);
+            var showPayload = await BuildShowPayloadAsync(
+                user, excludeId, trakt, cancellationToken).ConfigureAwait(false);
+            progress.Report(start + (share * 0.8));
+
+            if (moviePayload.Count == 0 && showPayload.Count == 0)
+            {
+                _logger.LogInformation("Trakt is already up to date for {User}; nothing to send.", user.Username);
+                continue;
+            }
+
+            if (config.DryRun)
+            {
+                _logger.LogInformation(
+                    "DRY RUN: would send {Movies} movies and {Shows} shows to Trakt for {User}.",
+                    moviePayload.Count,
+                    showPayload.Count,
+                    user.Username);
+                continue;
+            }
+
+            await SubmitAsync(trakt, moviePayload, showPayload, config.BatchSize, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         progress.Report(100);
     }
@@ -206,28 +216,48 @@ public class TraktSyncTask : IScheduledTask
     }
 
     /// <summary>
-    /// Resolves the configured user. Deliberately does not fall back to an
-    /// arbitrary account: guessing here would push someone else's watch history
-    /// into the configured Trakt profile, which cannot be undone from Jellyfin.
+    /// Resolves the configured users (comma-separated ids). Deliberately does not
+    /// fall back to an arbitrary account: guessing here would push someone else's
+    /// watch history into the configured Trakt profile, which cannot be undone
+    /// from Jellyfin. Unknown or malformed ids are logged and skipped.
     /// </summary>
-    /// <param name="configuredId">User id from plugin configuration.</param>
-    /// <returns>The user, or null when unset or unknown.</returns>
-    private User? ResolveUser(string configuredId)
+    /// <param name="configuredIds">User id(s) from plugin configuration.</param>
+    /// <returns>The resolved users, in configured order, without duplicates.</returns>
+    private List<User> ResolveUsers(string configuredIds)
     {
-        if (!Guid.TryParse(configuredId, out var id))
+        var users = new List<User>();
+        var parts = (configuredIds ?? string.Empty)
+            .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (parts.Length == 0)
         {
             _logger.LogWarning(
                 "No Jellyfin user configured. Set the user ID on the Trakt Sync settings page.");
-            return null;
+            return users;
         }
 
-        var match = _userManager.GetUserById(id);
-        if (match is null)
+        foreach (var part in parts)
         {
-            _logger.LogWarning("Configured Jellyfin user {Id} was not found.", id);
+            if (!Guid.TryParse(part, out var id))
+            {
+                _logger.LogWarning("Ignoring malformed Jellyfin user id {Id}.", part);
+                continue;
+            }
+
+            var match = _userManager.GetUserById(id);
+            if (match is null)
+            {
+                _logger.LogWarning("Configured Jellyfin user {Id} was not found.", id);
+                continue;
+            }
+
+            if (users.All(u => u.Id != match.Id))
+            {
+                users.Add(match);
+            }
         }
 
-        return match;
+        return users;
     }
 
     private async Task<List<object>> BuildMoviePayloadAsync(

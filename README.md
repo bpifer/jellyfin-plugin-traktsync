@@ -51,7 +51,7 @@ Then install **Trakt Sync** from the catalogue and restart Jellyfin.
 | Client ID / secret | From your [Trakt API application](https://trakt.tv/oauth/applications) |
 | Access / refresh token | Obtained via the Trakt OAuth flow |
 | Token expires at | Unix timestamp; set to `0` to force a refresh on the next run |
-| Jellyfin user ID | **Required.** See below |
+| Jellyfin user ID | **Required.** One or more user IDs, comma-separated. See below |
 | Excluded library ID | Optional. Accepts either a library id or a folder id |
 | Shows per request | How many shows are submitted per Trakt call. Default `100` |
 | Dry run | Log what would be sent, write nothing |
