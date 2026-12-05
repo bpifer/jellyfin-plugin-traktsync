@@ -9,6 +9,14 @@
         "imageUrl": "",
         "versions": [
             {
+                "version": "2.2.0.0",
+                "changelog": "Syncs one or more Jellyfin users (comma-separated user IDs) to the same Trakt profile, skipping anything another user already sent.",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/bpifer/jellyfin-plugin-traktsync/releases/download/v2.2.0.0/traktsync_2.2.0.0.zip",
+                "checksum": "164febdc5aa0957b6ac2cb2bd6fd3d99",
+                "timestamp": "2026-12-05T01:23:26Z"
+            },
+            {
                 "version": "2.1.1.0",
                 "changelog": "Maps Monster S1/S2 (and S3), Jury Duty S2 and the Kitchen Nightmares 2023 revival to their own Trakt shows, logs items Trakt cannot match, and refreshes the 7-day Trakt token only within 2 days of expiry.",
                 "targetAbi": "12.0.0.0",
